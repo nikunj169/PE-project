@@ -1,0 +1,13 @@
+# Core data stack
+pandas>=2.0
+numpy>=1.24
+
+# Forecasting models
+prophet>=1.1.5
+torch>=2.0
+
+# Statistical tools (for EDA autocorrelation plot)
+statsmodels>=0.14
+
+# Plotting
+matplotlib>=3.7
