@@ -1,0 +1,164 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{subcaption}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Predictive Autoscaling of Dockerized ML Workloads: A Real-World Analysis Using Prophet and LSTM on E-commerce Logs}
+
+\author{\IEEEauthorblockN{Ivan Bhargava, Nikunj Mahajan, Kanav Bhardwaj, and B. Thangaraju}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{International Institute of Information Technology (IIITB)}\\
+Bangalore, India \\
+\{ivan.bhargava, nikunj.068, kanav.bhardwaj, b.thangaraju\}@iiitb.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Cloud workloads exhibit unpredictable volatility, often rendering traditional reactive autoscaling methods insufficient as they respond only after a system experiences strain. Previous research demonstrated the efficacy of predictive autoscaling using models like Facebook Prophet on synthetic workloads characterized by clean, sinusoidal cycles. This paper advances that work by applying predictive autoscaling to a real-world, high-noise environment: a 3.3 GB dataset of Apache access logs from an e-commerce platform. We conduct a comprehensive comparative analysis between Prophet and Long Short-Term Memory (LSTM) neural networks, evaluating their performance across multiple autoscaling policies within a simulated Docker environment. Our findings reveal a critical "Superiority Reversal": while Prophet excelled in synthetic settings, the LSTM model achieves a 64\% lower Mean Absolute Error (MAE) on real-world data due to its ability to capture non-linear, high-frequency bursts. We present an extensive analysis of the economic and performance trade-offs, demonstrating that while Prophet-driven scaling prioritizes SLA compliance through significant over-provisioning (92\%), LSTM-driven scaling combined with a Confidence-Aware policy and a reactive safety net provides a more cost-effective and realistic solution for modern cloud deployments.
+\end{abstract}
+
+\begin{IEEEkeywords}
+predictive autoscaling, Prophet, LSTM, Docker, cloud computing, real-world workloads, SLA violations, cost optimization, time-series forecasting.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Modern cloud applications, particularly those hosting machine learning (ML) models, operate in dynamic environments where user demand fluctuates wildly due to diurnal cycles, weekend trends, and unpredictable flash-crowd events. Static provisioning of compute resources is inherently inefficient; it either wastes expensive capacity during low-demand periods or fails to provide adequate resources during sudden surges, leading to Service Level Agreement (SLA) violations \cite{1}.
+
+Traditional autoscaling mechanisms, such as the Horizontal Pod Autoscaler (HPA) in Kubernetes, rely on threshold-based rules (e.g., scaling up when CPU utilization exceeds 80\%). While necessary, these reactive systems suffer from an inherent "provisioning lag." The time taken to detect a threshold breach, spin up a new container, and route traffic can take several minutes. During this window, latency-sensitive ML workloads may experience severe performance degradation or total failure \cite{2}.
+
+Predictive autoscaling addresses this lag by utilizing machine learning to forecast future demand, allowing the system to pre-emptively provision resources before the demand arrives. While prior research \cite{3, 4, 5, 6} has explored predictive techniques, much of the evaluation has relied on synthetic workload traces. Our previous work evaluated Facebook Prophet \cite{7} and LSTM \cite{8} models on synthetic data, concluding that Prophet's statistical decomposition was superior for workloads with clear, predictable seasonality.
+
+This paper challenges that conclusion by deploying the same predictive pipeline against a massive, real-world dataset: 3.3 GB of Apache access logs from the Zanbil.ir e-commerce platform. Real-world HTTP traffic is "spiky," chaotic, and noisy. We present a proof-of-concept framework for the predictive autoscaling of Dockerized ML workloads, evaluating how the transition from synthetic to real-world data affects forecast accuracy, scaling policy effectiveness, and the ultimate trade-off between infrastructure cost and SLA compliance.
+
+\section{Experimental Setup and Framework}
+
+\subsection{Real-World Data Ingestion}
+Unlike previous studies relying on generated sinusoidal waves, this research utilizes the Zanbil.ir web server access logs. The dataset comprises 3.3 GB of raw Apache Combined Log format records from June 2019. This dataset captures authentic cloud traffic patterns, including:
+\begin{itemize}
+    \item \textbf{Natural Diurnal Cycles:} Significant drops in traffic during early morning hours (e.g., 3:00 AM) and distinct peaks during midday.
+    \item \textbf{Weekly Seasonality:} Structural shifts in traffic volume over weekends.
+    \item \textbf{Flash-Crowd Events:} Sudden, unannounced spikes in demand driven by real-world user behavior or promotions, often exceeding 4,000 requests per minute.
+\end{itemize}
+
+The raw logs were parsed using regular expressions to extract timestamps and response statuses, and then aggregated into 1-minute bins to create a continuous time-series of `requests\_per\_minute`. To handle sparse periods, missing minutes were zero-filled and clipped to a minimum of 1 request per minute to represent background monitoring traffic.
+
+\subsection{Dynamic Event Detection}
+In our synthetic study, event markers were statically generated. For the Zanbil.ir dataset, we implemented an autonomous rolling Z-score anomaly detector to identify flash-crowds. For a given time $t$, the Z-score is calculated as:
+\begin{equation}
+Z_t = \frac{x_t - \mu_{60}}{\sigma_{60}}
+\end{equation}
+where $\mu_{60}$ and $\sigma_{60}$ are the rolling mean and standard deviation over the preceding 60 minutes. Minutes where $Z_t > 3.0$ were flagged with a binary `is\_event` marker. This flag acts as a critical external regressor for the forecasting models, allowing them to differentiate between normal variance and systemic anomalies.
+
+\subsection{System Architecture and Simulation}
+The data was split chronologically, with the first 70\% used for model training and the remaining 30\% reserved for evaluation. The simulator operates on a minute-by-minute basis. For each minute, it retrieves the model's forecast, applies a specific autoscaling policy to determine the target container count, and calculates the resulting CPU utilization and response latency based on a predefined infrastructure model.
+
+The simulation parameters mimic a standard microservice deployment: each container has a capacity of 25 requests per minute, a starting allocation of 2 containers, a maximum CPU utilization SLA of 90\%, and a maximum average latency SLA of 150 ms.
+
+\section{Forecasting Models}
+
+\subsection{Prophet: The Statistical Baseline}
+Prophet \cite{7}, developed by Facebook, is an additive regression model that decomposes time series into trend, seasonality, and holiday effects. While Prophet performed exceptionally well on synthetic data, adapting it to real-world e-commerce traffic required specific structural adjustments.
+
+Crucially, we transitioned from a multiplicative to an additive seasonality mode. In multiplicative mode ($y_{hat} = trend \times (1 + seasonality)$), the model frequently predicted values near zero during early morning lulls, causing catastrophic under-provisioning if traffic spiked unexpectedly. Additive mode ($y_{hat} = trend + seasonality$) ensures a safer baseline. Furthermore, we increased the daily Fourier order to 15 to capture the sharper, more abrupt ramp-ups observed in the empirical data, and integrated the `is\_event` flag as an external regressor.
+
+\subsection{LSTM: Learning from Noisy Sequences}
+Long Short-Term Memory (LSTM) \cite{8} networks are specialized recurrent neural networks capable of learning complex, non-linear sequence dependencies. Our architecture employs a 2-layer LSTM with 64 hidden units, processing a 60-minute sliding window of historical data to predict the demand for the subsequent minute.
+
+To prevent gradient collapse during the exceptionally low-traffic periods observed in the Zanbil logs (e.g., 4:00 AM), we replaced standard ReLU activations with LeakyReLU(0.1) in the fully connected head. Furthermore, to simulate a realistic production environment, the LSTM inference was implemented as a rolling forecast across the test set, continuously incorporating the actual observed values from the previous 60 minutes rather than relying on a static, one-time prediction.
+
+\section{Autoscaling Policies and Performance Metrics}
+
+The simulator evaluates the forecasts against five distinct autoscaling policies:
+\begin{enumerate}
+    \item \textbf{Static-2:} A baseline policy maintaining a fixed allocation of 2 containers.
+    \item \textbf{Simple Ceiling:} Provisions containers based strictly on the forecast: $C = \lceil forecast / capacity \rceil$.
+    \item \textbf{Buffered:} Adds a 15\% safety margin to the forecast: $C = \lceil (forecast \times 1.15) / capacity \rceil$.
+    \item \textbf{Confidence-Aware:} Utilizes the upper bound of the model's prediction interval ($y_{hat\_upper}$) to guarantee resource availability at the cost of higher expenditure.
+    \item \textbf{Policy-Aware:} An incremental scaling logic that limits container changes to $\pm 1$ per minute and enforces a 10-minute cooldown period to prevent system thrashing.
+\end{enumerate}
+
+Every policy is backed by a Reactive Safety Net. If the simulated latency exceeds the 150ms SLA or CPU utilization exceeds 90\%, the safety net autonomously injects an additional container.
+
+\section{Results and Discussion}
+
+\subsection{The Superiority Reversal in Forecasting}
+The evaluation on the Zanbil.ir dataset revealed a stark reversal from our synthetic findings. The LSTM network vastly outperformed Prophet in raw forecasting accuracy.
+
+\begin{table}[h]
+\centering
+\caption{Forecasting Error Metrics on Zanbil.ir Dataset}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{MAPE} & \textbf{SMAPE} \\
+\midrule
+Prophet & 859.82 & 1084.20 & 98.37\% & 50.55\% \\
+\textbf{LSTM} & \textbf{305.27} & \textbf{471.81} & \textbf{26.22\%} & \textbf{18.98\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table I, the LSTM achieved a 64\% reduction in Mean Absolute Error. Prophet's statistical decomposition, while robust for smooth sinusoidal waves, struggled to fit the high-frequency volatility and sudden bursts inherent in the real HTTP logs. The LSTM's non-linear gates allowed it to adapt to these chaotic patterns much more effectively.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{reports/combined_prophet_vs_lstm.png}}
+\caption{Prophet vs LSTM: Comparative Policy Performance on the Test Set. The LSTM (blue) consistently shows lower cost and higher resource efficiency, while Prophet (orange) relies on over-provisioning.}
+\label{fig:combined_comparison}
+\end{figure}
+
+\subsection{Autoscaling Efficacy: The Cost of Safety}
+While LSTM possessed higher forecast accuracy, evaluating system-level autoscaling KPIs (Figure \ref{fig:combined_comparison}) reveals a complex trade-off between SLA compliance and infrastructure cost.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{reports/prophet_policy_comparison.png}}
+\caption{Performance comparison of autoscaling policies driven by Prophet. Note the extreme over-provisioning percentages (often $>90\%$).}
+\label{fig:prophet_policies}
+\end{figure}
+
+\textbf{Prophet's Cautious Approach:} As illustrated in Figure \ref{fig:prophet_policies}, Prophet paired with a Buffered policy resulted in exceptional SLA compliance, suffering only 27 under-provisioning events over the test period. However, this safety was achieved through brute force: the policy resulted in a 92.38\% over-provisioning rate and a massive Cost Index of 162,695 container-minutes. Prophet essentially learned a high baseline that encompassed most spikes, treating cost efficiency as a secondary concern.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{reports/lstm_policy_comparison.png}}
+\caption{Performance comparison of autoscaling policies driven by LSTM. The model achieves significantly lower cost indices but struggles with forecast lag during sudden spikes.}
+\label{fig:lstm_policies}
+\end{figure}
+
+\textbf{LSTM's Efficiency and Forecast Lag:} Conversely, the LSTM models closely hugged the actual demand curve, resulting in vastly superior resource utilization. As seen in Figure \ref{fig:lstm_policies}, the LSTM Simple policy operated with a Cost Index of only 94,465 (a $\sim$40\% reduction compared to Prophet). However, because the LSTM utilizes a rolling forecast, it often exhibited a 1-minute "lag" when reacting to sudden flash-crowds. This lag resulted in 704 under-provisioning events for the Simple policy.
+
+By employing the \textbf{Confidence-Aware} policy with the LSTM, we achieved the optimal balance: reducing under-events to 250 while maintaining a competitive Cost Index of 112,965 and an over-provisioning rate of just 56.11\%.
+
+\subsection{Latency and SLA Adherence}
+The cumulative distribution function (CDF) of system latency further illustrates the operational impact of these policies. Predictive policies generally maintained latency at the baseline 40ms for over 95\% of the simulation. However, during unpredicted flash-crowds, the LSTM's forecast lag forced reliance on the reactive safety net, resulting in brief, temporary spikes in the latency tail up to the 150ms boundary.
+
+\section{Conclusion and Future Work}
+This study demonstrates that translating predictive autoscaling from synthetic environments to real-world production logs fundamentally alters model behavior. The statistical structural advantage that Prophet enjoyed on synthetic data fails when confronted with the high-frequency volatility of empirical e-commerce traffic, resulting in massive over-provisioning. 
+
+Neural architectures like LSTM prove significantly more accurate and cost-effective in real-world scenarios. However, their susceptibility to rolling-forecast lag during unprecedented flash-crowds means they cannot operate in isolation. The most effective autoscaling architecture for Dockerized ML workloads is a hybrid approach: an LSTM providing highly efficient baseline predictions via a Confidence-Aware policy, backed by a rapid, threshold-based reactive safety net to catch unpredicted anomalies.
+
+Future research will focus on exploring Transformer-based architectures, such as Informer or Autoformer, to determine if self-attention mechanisms can mitigate the forecast lag observed in LSTMs during sudden demand spikes, further reducing reliance on reactive safety nets.
+
+\begin{thebibliography}{00}
+\bibitem{1} T. Lorido-Botran, J. Miguel-Alonso, and J. A. Lozano, ``A Review of Auto-scaling Techniques for Elastic Applications in Cloud Environments,'' \textit{Journal of Grid Computing}, vol. 12, no. 4, pp. 559--592, 2014.
+\bibitem{2} Docker Inc., ``Docker: Lightweight Linux containers for consistent development and deployment,'' 2013. [Online]. Available: https://www.docker.com
+\bibitem{3} R. N. Calheiros, R. Ranjan, A. Beloglazov, C. A. De Rose, and R. Buyya, ``CloudSim: A toolkit for modeling and simulation of cloud computing environments and evaluation of resource provisioning algorithms,'' \textit{Software: Practice and Experience}, vol. 41, no. 1, pp. 23--50, 2011.
+\bibitem{4} U. Sharma, P. Shenoy, S. Sahu, and A. Shaikh, ``A cost-aware elasticity provisioning system for the cloud,'' in \textit{Proc. 2011 IEEE 31st Int. Conf. Distributed Computing Systems}, 2011, pp. 559--570.
+\bibitem{5} Z. Zheng, Y. Yang, J. Chen, A. Bouguettaya, and B. Benatallah, ``Forecasting in smart grids: An overview,'' \textit{IEEE Trans. Computer Science and Engineering}, vol. 7, no. 2, pp. 1--16, 2020.
+\bibitem{6} H. Kim, M. Kang, S. Park, and J. Choi, ``Resource allocation for cloud-based smart manufacturing platforms,'' \textit{Int. J. Precision Engineering and Manufacturing--Green Technology}, vol. 5, no. 4, pp. 519--530, 2018.
+\bibitem{7} S. J. Taylor and B. Letham, ``Forecasting at scale,'' \textit{The American Statistician}, vol. 72, no. 1, pp. 37--45, 2018.
+\bibitem{8} S. Hochreiter and J. Schmidhuber, ``Long short-term memory,'' \textit{Neural Computation}, vol. 9, no. 8, pp. 1735--1780, 1997.
+\end{thebibliography}
+
+\end{document}

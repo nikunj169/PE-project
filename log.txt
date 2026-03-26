@@ -1,0 +1,137 @@
+(pe) E:\IIITB\Predictive-Auto-Scaling-of-Dockerized-ML-Applications>python scripts/run.py
+Importing plotly failed. Interactive plots will not work.
+
+======================================================================
+DATA LOADING
+======================================================================
+[Data] Found 1 log file(s) — parsing …
+[Data]   → access.log
+[Data] Parsed 10,365,152 raw log lines → 10,365,152 valid entries
+[Data] Aggregated to 6,754 minute-bins | req_per_min mean=1534.7 max=4669 | event flags=43 (0.64%)
+[Data] Loaded 6,754 minute-bins | span: 2019-01-22 00:26:00 → 2019-01-26 16:59:00
+[Split] Train: 5,403  Test: 1,351
+
+======================================================================
+PROPHET PIPELINE
+======================================================================
+[Prophet] Training model (may take a few minutes) …
+18:25:54 - cmdstanpy - INFO - Chain [1] start processing
+18:25:56 - cmdstanpy - INFO - Chain [1] done processing
+[Prophet] Generating test-set forecasts …
+[Prophet] MAE=853.3697  RMSE=1078.1794  MAPE=97.60%  SMAPE=50.28%
+[Plot] ✓ prophet_demand_vs_forecast.png
+[Prophet] Running all autoscaling policies …
+[Prophet]   → static2
+[Prophet]   → simple
+[Prophet]   → buffered
+[Prophet]   → conf
+[Prophet]   → policy
+
+========================================================================
+  PROPHET  –  Forecast Metrics
+========================================================================
+     MAE = 853.3697
+    RMSE = 1078.1794
+    MAPE = 97.5971
+   SMAPE = 50.2824
+
+  Autoscaling KPIs per Policy:
+  Policy         over_%    under    avg_lat    p95_lat   avg_cpu  switches   cost_idx
+  -----------------------------------------------------------------------------------
+  static2         62.55      343     172.78      98.11     50.15       130     129821
+  simple          80.09      102      40.77      43.12     45.31       277     141208
+  buffered        92.30       29      40.10      40.00     39.28       287     162269
+  conf            94.60       11      40.03      40.00     37.47       890     165989
+  policy          64.99      304     142.47      98.88     48.75       206     134618
+[Plot] ✓ prophet_policy_comparison.png
+[Prophet] ✓ Forecasts saved
+
+======================================================================
+LSTM PIPELINE
+======================================================================
+[LSTM] Training model …
+[LSTM] Using device: cpu
+[LSTM] Normalization  mean=1472.78  std=814.27
+[LSTM] epoch   1/20  train_rmse=817.41  val_rmse=574.91 req/min
+[LSTM] epoch   5/20  train_rmse=329.49  val_rmse=240.57 req/min
+[LSTM] epoch  10/20  train_rmse=329.48  val_rmse=235.20 req/min
+[LSTM] epoch  15/20  train_rmse=328.24  val_rmse=235.28 req/min
+[LSTM] epoch  20/20  train_rmse=324.45  val_rmse=234.03 req/min
+[LSTM] Best val_rmse = 233.96 req/min
+[LSTM] Generating rolling test-set forecasts …
+[LSTM] MAE=300.7215  RMSE=467.0404  MAPE=26.37%  SMAPE=18.75%
+[Plot] ✓ lstm_demand_vs_forecast.png
+[LSTM] Running all autoscaling policies …
+[LSTM]   → static2
+[LSTM]   → simple
+[LSTM]   → buffered
+[LSTM]   → conf
+[LSTM]   → policy
+
+========================================================================
+  LSTM  –  Forecast Metrics
+========================================================================
+     MAE = 300.7215
+    RMSE = 467.0404
+    MAPE = 26.3658
+   SMAPE = 18.7491
+
+  Autoscaling KPIs per Policy:
+  Policy         over_%    under    avg_lat    p95_lat   avg_cpu  switches   cost_idx
+  -----------------------------------------------------------------------------------
+  static2         62.55      343     172.78      98.11     50.15       130     129821
+  simple          26.94      679      50.14      85.74     71.04       850      95503
+  buffered        49.74      333      43.01      58.23     61.39       856     109505
+  conf            58.48      229      41.96      51.75     58.70       867     114227
+  policy          58.70      384     144.12     118.48     53.28       205     121060
+[Plot] ✓ lstm_policy_comparison.png
+[LSTM] ✓ Forecasts saved
+[Plot] ✓ combined_prophet_vs_lstm.png
+[Plot] ✓ latency_cdf.png
+
+[Summary] ✓ Master CSV saved: E:\IIITB\Predictive-Auto-Scaling-of-Dockerized-ML-Applications\reports\master_summary.csv
+
+========================================================================
+  MASTER SUMMARY
+========================================================================
+  model   policy      MAE      RMSE    MAPE   SMAPE  over_%  under_events  avg_latency_ms  p95_latency_ms  avg_cpu_%  switches  cost_index
+prophet  static2 853.3697 1078.1794 97.5971 50.2824   62.55           343         172.776          98.111     50.146       130      129821    
+prophet   simple 853.3697 1078.1794 97.5971 50.2824   80.09           102          40.767          43.116     45.312       277      141208    
+prophet buffered 853.3697 1078.1794 97.5971 50.2824   92.30            29          40.103          40.000     39.280       287      162269    
+prophet     conf 853.3697 1078.1794 97.5971 50.2824   94.60            11          40.029          40.000     37.468       890      165989    
+prophet   policy 853.3697 1078.1794 97.5971 50.2824   64.99           304         142.466          98.878     48.751       206      134618    
+   lstm  static2 300.7215  467.0404 26.3658 18.7491   62.55           343         172.776          98.111     50.146       130      129821    
+   lstm   simple 300.7215  467.0404 26.3658 18.7491   26.94           679          50.141          85.740     71.038       850       95503    
+   lstm buffered 300.7215  467.0404 26.3658 18.7491   49.74           333          43.014          58.230     61.391       856      109505    
+   lstm     conf 300.7215  467.0404 26.3658 18.7491   58.48           229          41.962          51.751     58.698       867      114227    
+   lstm   policy 300.7215  467.0404 26.3658 18.7491   58.70           384         144.116         118.479     53.280       205      121060    
+
+======================================================================
+GENERATED FILES
+======================================================================
+  .DS_Store
+  combined_prophet_vs_lstm.png
+  eda_autocorr.png
+  eda_distribution.png
+  eda_diurnal.png
+  eda_hourly_heatmap.png
+  eda_timeseries.png
+  eda_weekly.png
+  latency_cdf.png
+  lstm_demand_vs_forecast.png
+  lstm_forecasts.csv
+  lstm_policy_comparison.png
+  lstm_sim_buffered.csv
+  lstm_sim_conf.csv
+  lstm_sim_policy.csv
+  lstm_sim_simple.csv
+  lstm_sim_static2.csv
+  master_summary.csv
+  prophet_demand_vs_forecast.png
+  prophet_forecasts.csv
+  prophet_policy_comparison.png
+  prophet_sim_buffered.csv
+  prophet_sim_conf.csv
+  prophet_sim_policy.csv
+  prophet_sim_simple.csv
+  prophet_sim_static2.csv
